@@ -489,8 +489,10 @@ export function createWeb({ origin, database, whatsapp = '', sms = '', twilioAut
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT || 3000)
+  const renderOrigin = process.env.RENDER_EXTERNAL_URL
+  const host = process.env.KASH8_WEB_HOST || (renderOrigin ? '0.0.0.0' : '127.0.0.1')
   process.umask(0o077)
-  createWeb({ origin: process.env.KASH8_WEB_ORIGIN || `http://127.0.0.1:${port}`,
+  createWeb({ origin: process.env.KASH8_WEB_ORIGIN || renderOrigin || `http://127.0.0.1:${port}`,
     database: process.env.KASH8_WEB_DB || 'kash8.sqlite',
     whatsapp: process.env.KASH8_WHATSAPP_NUMBER,
     sms: process.env.KASH8_SMS_NUMBER,
@@ -499,5 +501,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     pilotEmail: process.env.KASH8_PILOT_EMAIL,
     pilotCode: process.env.KASH8_PILOT_CODE,
     tink: { link: process.env.TINK_DEMO_LINK, secret: process.env.TINK_CLIENT_SECRET },
-    allowSignup: process.env.KASH8_ALLOW_SIGNUP === '1' }).listen(port, process.env.KASH8_WEB_HOST || '127.0.0.1')
+    allowSignup: process.env.KASH8_ALLOW_SIGNUP === '1' }).listen(port, host, () => console.log(`Kash8 listening on ${host}:${port}`))
 }
