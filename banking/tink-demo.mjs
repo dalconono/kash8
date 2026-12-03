@@ -11,10 +11,24 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
   }
   launch.searchParams.set('redirect_uri', origin + '/tink/return')
 
-  async function request(url, options) {
-    const response = await fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(10_000) })
-    if (!response.ok) throw new Error('Tink request failed.')
-    return response.json()
+  function importError(stage, reason) {
+    console.warn(`[Kash8 Tink Demo] ${stage}: ${reason}`)
+    return new Error('Tink Demo Bank import failed.')
+  }
+
+  async function request(stage, url, options) {
+    let response
+    try {
+      response = await fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+    } catch (error) {
+      throw importError(stage, error?.name === 'TimeoutError' ? 'timed out' : 'request failed')
+    }
+    if (!response.ok) throw importError(stage, `HTTP ${response.status}`)
+    try {
+      return await response.json()
+    } catch {
+      throw importError(stage, 'invalid JSON')
+    }
   }
 
   return {
@@ -24,29 +38,31 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
       return target.href
     },
     async transactions(code, currency) {
-      const { access_token: token } = await request('https://api.tink.com/api/v1/oauth/token', {
+      const tokenResult = await request('token exchange', 'https://api.tink.com/api/v1/oauth/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ client_id: client, client_secret: secret,
           grant_type: 'authorization_code', code }),
       })
-      if (typeof token !== 'string' || !token) throw new Error('Tink access token missing.')
+      const token = tokenResult?.access_token
+      if (typeof token !== 'string' || !token) throw importError('token exchange', 'missing access token')
       const endpoint = new URL('https://api.tink.com/data/v2/transactions')
       const rows = new Map()
       const visited = new Set()
       for (let page = 0; page < 20; page++) {
-        const result = await request(endpoint.href, { headers: { authorization: 'Bearer ' + token } })
+        const result = await request('transactions fetch', endpoint.href, { headers: { authorization: 'Bearer ' + token } })
+        if (!Array.isArray(result?.transactions)) throw importError('transactions response', 'missing transaction list')
         for (const item of result.transactions) {
-          if (item.status !== 'BOOKED' || item.amount?.currencyCode !== currency) continue
+          if (item?.status !== 'BOOKED' || item.amount?.currencyCode !== currency) continue
           const { scale, unscaledValue } = item.amount.value ?? {}
           const day = item.dates?.booked
           if (!Number.isInteger(scale) || scale < 0 || scale > 9 || typeof unscaledValue !== 'string' ||
               !/^-?\d{1,18}$/.test(unscaledValue) || typeof item.id !== 'string' || !item.id ||
-              !/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) throw new Error('Invalid Tink transaction.')
+              !/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) throw importError('transactions response', 'invalid transaction fields')
           const divisor = 10n ** BigInt(scale)
           const scaled = BigInt(unscaledValue) * 100n
-          if (scaled % divisor) throw new Error('Unsupported transaction precision.')
+          if (scaled % divisor) throw importError('transactions response', 'unsupported amount precision')
           const minor = Number(scaled / divisor)
-          if (!Number.isSafeInteger(minor) || Math.abs(minor) > 100_000_000_000) throw new Error('Invalid Tink amount.')
+          if (!Number.isSafeInteger(minor) || Math.abs(minor) > 100_000_000_000) throw importError('transactions response', 'amount out of range')
           if (!minor) continue
           const description = item.descriptions?.display
           rows.set(item.id, { id: item.id, kind: minor < 0 ? 'expense' : 'income',
@@ -58,7 +74,7 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
         visited.add(result.nextPageToken)
         endpoint.searchParams.set('pageToken', result.nextPageToken)
       }
-      throw new Error('Tink returned too many transaction pages.')
+      throw importError('transactions response', 'pagination did not complete')
     },
   }
 }
