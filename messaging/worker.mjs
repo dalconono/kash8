@@ -12,7 +12,7 @@ export function replyTo(body) {
   return `Sample data • ${scenario.answer} ${scenario.next}`
 }
 
-async function verify(url, fields, signature, secret) {
+export async function verify(url, fields, signature, secret) {
   if (!signature || !secret) return false
   let received
   try {
