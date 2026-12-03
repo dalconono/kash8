@@ -46,9 +46,11 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
       const token = tokenResult?.access_token
       if (typeof token !== 'string' || !token) throw importError('token exchange', 'missing access token')
       const endpoint = new URL('https://api.tink.com/data/v2/transactions')
+      endpoint.searchParams.set('pageSize', '100')
+      endpoint.searchParams.set('statusIn', 'BOOKED')
       const rows = new Map()
       const visited = new Set()
-      for (let page = 0; page < 20; page++) {
+      for (let page = 0; page < 50; page++) {
         const result = await request('transactions fetch', endpoint.href, { headers: { authorization: 'Bearer ' + token } })
         if (!Array.isArray(result?.transactions)) throw importError('transactions response', 'missing transaction list')
         for (const item of result.transactions) {
@@ -72,11 +74,12 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
             amount: Math.abs(minor), day })
         }
         if (!result.nextPageToken) return [...rows.values()]
-        if (visited.has(result.nextPageToken)) break
+        if (typeof result.nextPageToken !== 'string') throw importError('transactions response', 'invalid page token')
+        if (visited.has(result.nextPageToken)) throw importError('transactions response', 'Tink repeated a page token')
         visited.add(result.nextPageToken)
         endpoint.searchParams.set('pageToken', result.nextPageToken)
       }
-      throw importError('transactions response', 'pagination did not complete')
+      throw importError('transactions response', '50-page import limit reached')
     },
   }
 }
