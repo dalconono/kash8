@@ -53,11 +53,13 @@ export function createTinkDemo({ origin, link, secret, fetchImpl = fetch }) {
         if (!Array.isArray(result?.transactions)) throw importError('transactions response', 'missing transaction list')
         for (const item of result.transactions) {
           if (item?.status !== 'BOOKED' || item.amount?.currencyCode !== currency) continue
-          const { scale, unscaledValue } = item.amount.value ?? {}
+          const { scale: rawScale, unscaledValue } = item.amount.value ?? {}
+          const scale = typeof rawScale === 'string' && /^[0-9]$/.test(rawScale) ? Number(rawScale) : rawScale
           const day = item.dates?.booked
           if (!Number.isInteger(scale) || scale < 0 || scale > 9 || typeof unscaledValue !== 'string' ||
-              !/^-?\d{1,18}$/.test(unscaledValue) || typeof item.id !== 'string' || !item.id ||
-              !/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) throw importError('transactions response', 'invalid transaction fields')
+              !/^-?\d{1,18}$/.test(unscaledValue)) throw importError('transactions response', 'invalid amount fields')
+          if (typeof item.id !== 'string' || !item.id) throw importError('transactions response', 'missing transaction ID')
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) throw importError('transactions response', 'invalid booked date')
           const divisor = 10n ** BigInt(scale)
           const scaled = BigInt(unscaledValue) * 100n
           if (scaled % divisor) throw importError('transactions response', 'unsupported amount precision')
