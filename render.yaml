@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: kash8-sendblue-pilot
+    runtime: node
+    plan: free
+    buildCommand: node --test messaging/sendblue.test.mjs
+    startCommand: node messaging/sendblue-server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 24.12.0
